@@ -36,3 +36,7 @@ No SDK needed. This uses the C# compiler that ships with Windows:
 - The default cache folder is `...\Ubisoft Game Launcher\cache\avatars`. If your Ubisoft Connect version stores avatars elsewhere, use **Change...**.
 - Settings, backups and your chosen picture are stored in `%APPDATA%\UbiPfpPlus`.
 - This is an unofficial tool, not affiliated with Ubisoft.
+
+## License
+
+[MIT](LICENSE)
