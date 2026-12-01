@@ -4,6 +4,10 @@ Set a custom Ubisoft Connect profile picture on your own PC. No password, nothin
 
 The tool writes your picture into Ubisoft Connect's local avatar cache, so **only you see it** on your machine. Ubisoft's servers and other players are never touched.
 
+| Cropping a picture | Start screen |
+|---|---|
+| ![Editing a picture with round previews](docs/screenshot-editing.png) | ![Empty window ready for an image](docs/screenshot-empty.png) |
+
 ## Features
 
 - No login: your account ID is detected from the Ubisoft Connect folder
