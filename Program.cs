@@ -27,7 +27,11 @@ namespace UbiPfpPlus
         [DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
 
+        [DllImport("user32.dll")]
+        static extern bool AllowSetForegroundWindow(int processId);
+
         static Mutex mutex;
+        public static EventWaitHandle ShowEvent;
 
         [STAThread]
         static void Main(string[] args)
@@ -35,10 +39,16 @@ namespace UbiPfpPlus
             SetProcessDPIAware();
             bool created;
             mutex = new Mutex(true, "UbiPfpPlus_SingleInstance", out created);
+            ShowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "UbiPfpPlus_Show");
             if (!created)
             {
+                if (args.Length == 0)
+                {
+                    AllowSetForegroundWindow(-1);
+                    ShowEvent.Set();
+                    return;
+                }
                 // An elevated relaunch waits for the previous instance to exit.
-                if (args.Length == 0) return;
                 try { if (!mutex.WaitOne(15000)) return; }
                 catch (AbandonedMutexException) { }
             }
@@ -66,6 +76,7 @@ namespace UbiPfpPlus
         static readonly string[] Suffixes = { "-default_256_256.png", "_256.png", "_128.png", "_64.png" };
         static readonly int[] Sizes = { 256, 256, 128, 64 };
         static readonly Regex GuidRx = new Regex(@"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+        static readonly Regex AvatarFileRx = new Regex(@"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(-default_256_256|_256|_128|_64)\.png$");
 
         readonly string appDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "UbiPfpPlus");
         string MyPng { get { return Path.Combine(appDir, "my.png"); } }
@@ -103,7 +114,16 @@ namespace UbiPfpPlus
             Directory.CreateDirectory(appDir);
             BuildUi();
             LoadSettings();
-            if (File.Exists(MyPng)) SetSource(LoadBitmap(MyPng), false);
+            if (File.Exists(MyPng))
+            {
+                try { SetSource(LoadBitmap(MyPng), false); }
+                catch (Exception) { Status("Your saved picture couldn't be read. Choose your image again."); }
+            }
+            ThreadPool.RegisterWaitForSingleObject(Program.ShowEvent, delegate
+            {
+                try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)ShowFromTray); }
+                catch (InvalidOperationException) { }
+            }, null, -1, false);
         }
 
         // ---------- UI ----------
@@ -265,6 +285,9 @@ namespace UbiPfpPlus
                 HideToTray();
                 return;
             }
+            if (watcher != null) { watcher.Dispose(); watcher = null; }
+            debounce.Stop();
+            syncTimer.Stop();
             tray.Visible = false;
             base.OnFormClosing(e);
         }
@@ -349,8 +372,15 @@ namespace UbiPfpPlus
         void DetectAccounts(bool interactive)
         {
             var ids = new List<string>();
-            string saves = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(avatarDir)), "savegames");
-            if (Directory.Exists(saves))
+            string saves = null;
+            try
+            {
+                string cache = Path.GetDirectoryName(avatarDir);
+                string launcher = cache == null ? null : Path.GetDirectoryName(cache);
+                if (launcher != null) saves = Path.Combine(launcher, "savegames");
+            }
+            catch (ArgumentException) { }
+            if (saves != null && Directory.Exists(saves))
                 ids.AddRange(Directory.GetDirectories(saves).Select(Path.GetFileName).Where(n => GuidRx.IsMatch(n)));
             string current = accountBox.Text;
             accountBox.Items.Clear();
@@ -645,7 +675,7 @@ namespace UbiPfpPlus
                 else
                     Status("Couldn't " + what + ": access denied. Run the tool as administrator.");
             }
-            catch (IOException ex)
+            catch (Exception ex)
             {
                 Status("Couldn't " + what + ": " + ex.Message);
             }
@@ -718,13 +748,16 @@ namespace UbiPfpPlus
 
         void ClearCache(bool interactive)
         {
-            if (!Directory.Exists(avatarDir)) { Status("The avatar cache is already empty."); return; }
-            if (interactive && MessageBox.Show(this, "Delete all cached avatars in\n" + avatarDir + "?\n\nUbisoft Connect downloads them again as needed. Your backup and chosen picture are kept.",
+            var files = Directory.Exists(avatarDir)
+                ? Directory.GetFiles(avatarDir, "*.png").Where(f => AvatarFileRx.IsMatch(Path.GetFileName(f))).ToList()
+                : new List<string>();
+            if (files.Count == 0) { Status("No Ubisoft avatar files found in that folder."); return; }
+            if (interactive && MessageBox.Show(this, "Delete " + files.Count + " cached Ubisoft avatar files in\n" + avatarDir + "?\n\nOnly Ubisoft avatar files are removed. Ubisoft Connect downloads them again as needed. Your backup and chosen picture are kept.",
                     "Clear avatar cache", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             int n = 0;
             bool ok = RunPrivileged(() =>
             {
-                foreach (var f in Directory.GetFiles(avatarDir, "*.png")) { File.Delete(f); n++; }
+                foreach (var f in files) { File.Delete(f); n++; }
             }, "--clear", interactive, "clear the avatar cache");
             if (!ok) return;
             writtenHashes.Clear();
@@ -741,7 +774,11 @@ namespace UbiPfpPlus
             {
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size
             };
-            FileSystemEventHandler h = (s, e) => BeginInvoke((Action)(() => { debounce.Stop(); debounce.Start(); }));
+            FileSystemEventHandler h = (s, e) =>
+            {
+                try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { debounce.Stop(); debounce.Start(); })); }
+                catch (InvalidOperationException) { }
+            };
             watcher.Changed += h;
             watcher.Created += h;
             watcher.Deleted += h;
