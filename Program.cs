@@ -330,8 +330,9 @@ namespace UbiPfpPlus
             string v;
             avatarDir = s.TryGetValue("avatarDir", out v) && v.Length > 0 ? v : Path.Combine(DetectLauncherDir(), "cache", "avatars");
             folderBox.Text = avatarDir;
-            DetectAccounts(false);
+            // Set the saved ID before detection so the combo box never selects a detected item over it.
             if (s.TryGetValue("userId", out v) && v.Length > 0) accountBox.Text = v;
+            DetectAccounts(false);
             keepAppliedBox.Checked = s.TryGetValue("keepApplied", out v) && v == "1";
             syncBox.Checked = s.TryGetValue("sync", out v) && v == "1";
             trayBox.Checked = s.TryGetValue("tray", out v) && v == "1";
